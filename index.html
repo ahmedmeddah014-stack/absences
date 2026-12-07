@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14594a">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="الغيابات">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<title>متابعة الغيابات</title>
+<style>
+:root{--g:#14594a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;font-family:system-ui,"Segoe UI",Tahoma,Arial,sans-serif;font-size:16px;background:#f3f5f4;color:#1c2321;padding-bottom:env(safe-area-inset-bottom)}
+header{background:var(--g);color:#fff;padding:12px 16px;padding-top:calc(12px + env(safe-area-inset-top));display:flex;justify-content:space-between;align-items:center}
+header h1{margin:0;font-size:19px}
+header button{background:transparent;color:#fff;border-color:#ffffff99;padding:5px 12px;min-height:34px}
+nav{display:flex;gap:6px;padding:8px 12px;background:#fff;border-bottom:1px solid #d5ddda;overflow-x:auto;position:sticky;top:0;z-index:5;white-space:nowrap}
+nav button{flex:0 0 auto}
+button,.btn,input,select,textarea{font:inherit;font-size:16px;padding:8px 12px;border:1px solid #b9c6c1;border-radius:8px;background:#fff;color:inherit}
+button,.btn{cursor:pointer;text-decoration:none;display:inline-block;min-height:40px}
+.btn{color:var(--g);line-height:22px}
+button.on,button.main{background:var(--g);color:#fff;border-color:var(--g)}
+main{max-width:900px;margin:auto;padding:12px}
+.card{background:#fff;border:1px solid #d5ddda;border-radius:10px;padding:14px;margin-bottom:12px;overflow-x:auto}
+.card h3{margin:0 0 10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+table{width:100%;border-collapse:collapse}
+th,td{border-bottom:1px solid #e3e9e7;padding:8px 6px;text-align:right}
+input[type=checkbox]{width:26px;height:26px;padding:0}
+textarea{width:100%;min-height:260px;line-height:1.8}
+.note{color:#5d6b66;font-size:14px}
+.warn{background:#fff6e0;border-color:#e8c871}
+.stat{display:flex;gap:8px;flex-wrap:wrap}
+.stat div{flex:1 1 90px;background:#eef3f1;border-radius:8px;padding:10px;text-align:center;font-size:14px}
+.stat b{display:block;font-size:24px}
+#lock{position:fixed;inset:0;background:var(--g);color:#fff;z-index:99;display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+#lock input{text-align:center;font-size:24px;width:220px;letter-spacing:8px}
+#print{display:none;white-space:pre-wrap;line-height:2;font-size:15pt}
+@media(max-width:640px){
+ table.cards,table.cards tbody{display:block}
+ table.cards tr:first-child{display:none}
+ table.cards tr{display:block;border:1px solid #d5ddda;border-radius:8px;margin-bottom:8px;padding:4px 8px}
+ table.cards td{display:flex;justify-content:space-between;align-items:center;gap:8px;border:0;padding:5px 0}
+ table.cards td::before{content:attr(data-l);color:#5d6b66;font-size:14px;flex:0 0 38%}
+ table.cards td[data-l=""]::before{display:none}
+ table.cards td[data-l=""]{justify-content:flex-start;flex-wrap:wrap}
+}
+@page{margin:12mm}
+@media print{header,nav,main,#lock{display:none!important}body{background:#fff}#print{display:block}}
+</style>
+</head>
+<body>
+<header><h1>متابعة الغيابات</h1><button id="lockbtn" onclick="showLock()" style="display:none">قفل</button></header>
+<nav id="nav"></nav>
+<main id="app"></main>
+<div id="print"></div>
+<div id="lock"><h2 style="margin:0">متابعة الغيابات</h2><input id="lockpin" type="password" inputmode="numeric" autocomplete="off" placeholder="الرمز" onkeydown="if(event.key==='Enter')tryUnlock()"><button class="main" style="background:#fff;color:#14594a" onclick="tryUnlock()">دخول</button><div id="lockmsg"></div></div>
+<script>
+const KEY='absences_v1';
+const defaults=()=>({students:[],records:[],docs:[],
+ cfg:{school:'متوسطة ....................',place:'..........',t1:2,t2:6},
+ tpl:{
+ notice:`الجمهورية الجزائرية الديمقراطية الشعبية
+وزارة التربية الوطنية
+{المؤسسة}
+
+{المكان} في: {اليوم}
+
+                    إشعار بغياب
+
+إلى السيد(ة) ولي أمر التلميذ(ة): {التلميذ}
+القسم: {القسم}
+
+نعلمكم أن ابنكم (ابنتكم) تغيب(ت) دون مبرر في الفترات التالية:
+{الغيابات}
+
+لذا نرجو منكم الاتصال بمستشارية التربية لتبرير هذا الغياب.
+
+                                        مستشار(ة) التربية`,
+ summons:`الجمهورية الجزائرية الديمقراطية الشعبية
+وزارة التربية الوطنية
+{المؤسسة}
+
+{المكان} في: {اليوم}
+
+                    استدعاء ولي
+
+إلى السيد(ة): {الولي}
+ولي أمر التلميذ(ة): {التلميذ}
+القسم: {القسم}
+
+يشرفنا أن نطلب منكم الحضور إلى المؤسسة يوم: ............ على الساعة: ............
+وذلك بسبب الغيابات التالية:
+{الغيابات}
+
+حضوركم ضروري لمصلحة ابنكم (ابنتكم).
+
+                                        مدير(ة) المؤسسة`}});
+let db=defaults(), page='home', pick={sid:'',type:'summons'};
+const NAMES={n1:'الإشعار الأول',n2:'الإشعار الثاني',excuse:'الإعذار',strike:'الشطب',summons:'استدعاء ولي'};
+try{const s=localStorage.getItem(KEY); if(s) db=JSON.parse(s)}catch(e){alert('تعذر قراءة البيانات المحفوظة. لا تُدخل بيانات جديدة قبل استرجاع نسخة احتياطية.')}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(db))}catch(e){alert('تعذر الحفظ على هذا المتصفح. صدّر نسخة احتياطية الآن.')}}
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const classes=()=>[...new Set(db.students.map(s=>s.cls))].sort((a,b)=>a.localeCompare(b,'ar'));
+const student=id=>db.students.find(s=>s.id===id);
+const unjust=sid=>db.records.filter(r=>r.sid===sid&&!r.just).sort((a,b)=>(a.date+a.period).localeCompare(b.date+b.period));
+function uncovered(sid,type){
+ const done=new Set(db.docs.filter(d=>d.sid===sid&&(type?d.type===type:true)).flatMap(d=>d.records));
+ return unjust(sid).filter(r=>!done.has(r.id));
+}
+const STEPS=[['n1',4],['n2',11],['excuse',18],['strike',33]];
+const CUT_TPL={"n1": "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية\n{المؤسسة}\n\n{المكان} في: {اليوم}\n\n                    الإشعار الأول بالغياب\n\nإلى السيد(ة): {الولي}\nولي أمر التلميذ(ة): {التلميذ}\nالقسم: {القسم}\n\nنعلمكم أن ابنكم (ابنتكم) منقطع(ة) عن الدراسة منذ يوم {بداية_الغياب}.\nنرجو منكم الحضور إلى المؤسسة لتبرير هذا الغياب.\n\n                                        مدير(ة) المؤسسة", "n2": "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية\n{المؤسسة}\n\n{المكان} في: {اليوم}\n\n                    الإشعار الثاني بالغياب\n\nإلى السيد(ة): {الولي}\nولي أمر التلميذ(ة): {التلميذ}\nالقسم: {القسم}\n\nنعلمكم أن ابنكم (ابنتكم) منقطع(ة) عن الدراسة منذ يوم {بداية_الغياب}.\nرغم الإشعار الأول لم يلتحق، لذا نطلب منكم الحضور إلى المؤسسة في أقرب وقت.\n\n                                        مدير(ة) المؤسسة", "excuse": "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية\n{المؤسسة}\n\n{المكان} في: {اليوم}\n\n                    إعذار\n\nإلى السيد(ة): {الولي}\nولي أمر التلميذ(ة): {التلميذ}\nالقسم: {القسم}\n\nنعلمكم أن ابنكم (ابنتكم) منقطع(ة) عن الدراسة منذ يوم {بداية_الغياب}.\nرغم الإشعارين السابقين لم يلتحق، لذا نعذركم بضرورة التحاقه فورًا وتبرير غيابه، وإلا تعرض للشطب.\n\n                                        مدير(ة) المؤسسة", "strike": "الجمهورية الجزائرية الديمقراطية الشعبية\nوزارة التربية الوطنية\n{المؤسسة}\n\n{المكان} في: {اليوم}\n\n                    إشعار بالشطب\n\nإلى السيد(ة): {الولي}\nولي أمر التلميذ(ة): {التلميذ}\nالقسم: {القسم}\n\nنعلمكم أن ابنكم (ابنتكم) منقطع(ة) عن الدراسة منذ يوم {بداية_الغياب}.\nونظرًا لعدم التحاقه رغم الإشعارين والإعذار، نعلمكم بشطبه من قوائم المؤسسة.\n\n                                        مدير(ة) المؤسسة"};
+const addDays=(d,n)=>{const x=new Date(d+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+function dueDate(start,day){let d=addDays(start,day-1);const w=new Date(d+'T00:00:00Z').getUTCDay();if(w===5)d=addDays(d,2);if(w===6)d=addDays(d,1);return d}
+const dayNo=start=>Math.round((Date.parse(today())-Date.parse(start))/864e5)+1;
+const openCut=sid=>db.cuts.find(c=>c.sid===sid&&!c.end);
+const nextStep=c=>STEPS.find(([t])=>!db.docs.some(d=>d.cut===c.id&&d.type===t));
+function due(){
+ return db.cuts.filter(c=>!c.end).map(c=>{const n=nextStep(c);if(n&&dueDate(c.start,n[1])<=today())return {c,s:student(c.sid),type:n[0],date:dueDate(c.start,n[1])}}).filter(Boolean);
+}
+function migrate(){db.cuts=db.cuts||[];db.meta=db.meta||{};for(const k in CUT_TPL)db.tpl[k]=db.tpl[k]||CUT_TPL[k]}
+function addCut(){
+ const sid=$('#csid').value,start=$('#cstart').value;
+ if(!start||start>today())return alert('أدخل تاريخًا صحيحًا');
+ if(openCut(sid))return alert('هذا التلميذ مسجل كمنقطع');
+ db.cuts.push({id:uid(),sid,start,end:null});save();render();
+}
+function back(id){if(confirm('تأكيد عودة التلميذ؟ سيتوقف العدّ.')){db.cuts.find(c=>c.id===id).end=today();save();render()}}
+function removeCut(id){if(confirm('حذف هذا الانقطاع (أُدخل خطأً)؟')){db.cuts=db.cuts.filter(c=>c.id!==id);save();render()}}
+const options=(list,sel)=>list.map(([v,t])=>`<option value="${esc(v)}"${v===sel?' selected':''}>${esc(t)}</option>`).join('');
+const table=(head,rows,keep)=>rows.length?`<table class="${keep?'':'cards'}"><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr>${rows.map(r=>{let i=0;return r.replace(/<td/g,()=>`<td data-l="${head[i++]||''}"`)}).join('')}</table>`:'<p class="note">لا توجد بيانات.</p>';
+const PAGES={home:'التنبيهات',absence:'تسجيل الغياب',stats:'الإحصائيات',cuts:'الانقطاع المتواصل',students:'التلاميذ',doc:'تحرير وثيقة',log:'السجل',settings:'الإعدادات'};
+let sel={cls:'',date:today(),period:'صباح'}, st={cls:'',month:''};
+
+function render(){
+ try{const n=due().length;if(navigator.setAppBadge){n?navigator.setAppBadge(n):navigator.clearAppBadge()}}catch(e){}
+ $('#lockbtn').style.display=getLock()?'':'none';
+ $('#nav').innerHTML=Object.entries(PAGES).map(([k,v])=>`<button class="${k===page?'on':''}" onclick="go('${k}')">${v}${k==='home'&&due().length?' ('+due().length+')':''}</button>`).join('');
+ views[page]();
+}
+function go(p){page=p;render()}
+const views={
+home(){
+ $('#app').innerHTML=`<div class="card"><h3>وثائق حان موعدها</h3>${table(['التلميذ','القسم','المطلوب','موعده','اليوم الحالي',''],due().map(d=>`<tr><td>${esc(d.s.name)}</td><td>${esc(d.s.cls)}</td><td>${NAMES[d.type]}</td><td>${d.date}</td><td>${dayNo(d.c.start)}</td><td><button onclick="openDoc('${esc(d.s.id)}','${d.type}')">تحرير</button></td></tr>`))}</div>
+ ${backupWarn()}
+ ${db.students.length?'':'<div class="card">ابدأ بإضافة التلاميذ، أو <button onclick="demo()">جرّب ببيانات وهمية</button></div>'}`;
+},
+absence(){
+ const cl=classes(); if(!cl.includes(sel.cls)) sel.cls=cl[0]||'';
+ const list=db.students.filter(s=>s.cls===sel.cls);
+ $('#app').innerHTML=`<div class="card"><div class="row">
+ <select onchange="sel.cls=this.value;render()">${options(cl.map(c=>[c,c]),sel.cls)}</select>
+ <input type="date" value="${sel.date}" onchange="sel.date=this.value||today();render()">
+ <select onchange="sel.period=this.value;render()">${options([['صباح','صباح'],['مساء','مساء']],sel.period)}</select></div>
+ <p class="note">ضع علامة أمام الغائب. يُحفظ مباشرة.</p>
+ ${table(['التلميذ','غائب','مبرر'],list.map(s=>{const r=db.records.find(r=>r.sid===s.id&&r.date===sel.date&&r.period===sel.period);return `<tr><td>${esc(s.name)}</td><td><input type="checkbox" ${r?'checked':''} onchange="mark('${esc(s.id)}',this.checked)"></td><td><input type="checkbox" ${r&&r.just?'checked':''} ${r?'':'disabled'} onchange="justify('${r?esc(r.id):''}',this.checked)"></td></tr>`}),true)}</div>`;
+},
+stats(){
+ const cl=classes(), months=[...new Set(db.records.map(r=>r.date.slice(0,7)))].sort().reverse();
+ const recs=db.records.filter(r=>(!st.cls||student(r.sid)?.cls===st.cls)&&(!st.month||r.date.startsWith(st.month)));
+ const J=recs.filter(r=>r.just).length, U=recs.length-J;
+ const by=(key)=>{const m={};recs.forEach(r=>{const k=key(r);m[k]=m[k]||{t:0,u:0};m[k].t++;if(!r.just)m[k].u++});return Object.entries(m)};
+ const perClass=by(r=>student(r.sid)?.cls||'?').sort((a,b)=>a[0].localeCompare(b[0],'ar'));
+ const perStu=by(r=>r.sid).sort((a,b)=>b[1].t-a[1].t).slice(0,15);
+ $('#app').innerHTML=`<div class="card"><div class="row">
+ <select onchange="st.cls=this.value;render()">${options([['','كل الأقسام'],...cl.map(c=>[c,c])],st.cls)}</select>
+ <select onchange="st.month=this.value;render()">${options([['','كل الفترات'],...months.map(m=>[m,m])],st.month)}</select></div>
+ <div class="stat"><div><b>${recs.length}</b>إجمالي (نصف يوم)</div><div><b>${U}</b>غير مبررة</div><div><b>${J}</b>مبررة</div><div><b>${db.cuts.filter(c=>!c.end).length}</b>منقطعون حاليًا</div></div></div>
+ <div class="card"><h3>حسب القسم</h3>${table(['القسم','الإجمالي','غير مبررة'],perClass.map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.t}</td><td>${v.u}</td></tr>`),true)}</div>
+ <div class="card"><h3>الأكثر غيابًا</h3>${table(['التلميذ','القسم','الإجمالي','غير مبررة'],perStu.map(([k,v])=>`<tr><td>${esc(student(k)?.name)}</td><td>${esc(student(k)?.cls)}</td><td>${v.t}</td><td>${v.u}</td></tr>`),true)}</div>`;
+},
+cuts(){
+ if(!db.students.length){$('#app').innerHTML='<div class="card">أضف التلاميذ أولًا.</div>';return}
+ $('#app').innerHTML=`<div class="card"><div class="row"><select id="csid">${options(db.students.map(s=>[s.id,s.name+' - '+s.cls]))}</select> أول يوم غياب <input type="date" id="cstart" value="${today()}"><button class="main" onclick="addCut()">إضافة</button></div></div>
+ <div class="card">${table(['التلميذ','بداية الغياب','اليوم','المواعيد','الحالة',''],db.cuts.map(c=>`<tr><td>${esc(student(c.sid)?.name)}</td><td>${esc(c.start)}</td><td>${c.end?'-':dayNo(c.start)}</td><td>${STEPS.map(([t,n])=>`${NAMES[t]}: ${dueDate(c.start,n)}${db.docs.some(d=>d.cut===c.id&&d.type===t)?' ✓':''}`).join('<br>')}</td><td>${c.end?'عاد يوم '+esc(c.end):'منقطع'}</td><td>${c.end?'':`<button onclick="back('${esc(c.id)}')">عاد</button> `}<button onclick="removeCut('${esc(c.id)}')">حذف</button></td></tr>`))}</div>`;
+},
+students(){
+ $('#app').innerHTML=`<div class="card"><h3>إضافة تلميذ</h3><div class="row"><input id="n_name" placeholder="الاسم واللقب"><input id="n_cls" placeholder="القسم" style="width:110px"><input id="n_par" placeholder="اسم الولي"><input id="n_tel" type="tel" inputmode="tel" placeholder="الهاتف" dir="ltr" style="width:150px"><button class="main" onclick="addStudent()">إضافة</button></div></div>
+ <div class="card"><h3>استيراد قائمة</h3>
+ <p class="note">من Excel: احفظ الملف بصيغة CSV ثم اخترْه هنا (الأعمدة: الاسم واللقب، القسم، اسم الولي، الهاتف). أو الصق الأسطر في الخانة.</p>
+ <input type="file" accept=".csv,.txt,.tsv" onchange="importFile(this.files[0])">
+ <textarea id="paste" style="min-height:90px;margin-top:8px"></textarea><button class="main" onclick="importText($('#paste').value)">إضافة</button></div>
+ <div class="card">${table(['التلميذ','القسم','الولي','الهاتف',''],db.students.map(s=>`<tr><td>${esc(s.name)}</td><td>${esc(s.cls)}</td><td>${esc(s.parent)}</td><td dir="ltr">${esc(s.phone)}</td><td>${contact(s)}<button onclick="removeStudent('${esc(s.id)}')">حذف</button></td></tr>`))}</div>`;
+},
+doc(){
+ if(!db.students.length){$('#app').innerHTML='<div class="card">أضف التلاميذ أولًا.</div>';return}
+ if(!student(pick.sid)) pick.sid=db.students[0].id;
+ $('#app').innerHTML=`<div class="card"><div class="row">
+ <select onchange="pick.sid=this.value;render()">${options(db.students.map(s=>[s.id,s.name+' - '+s.cls]),pick.sid)}</select>
+ <select onchange="pick.type=this.value;render()">${options(Object.entries(NAMES),pick.type)}</select></div>
+ <textarea id="body">${esc(fill(pick.sid,pick.type))}</textarea>
+ <div class="row"><button onclick="printDoc()">طباعة / PDF</button><button onclick="shareDoc()">مشاركة</button><button onclick="sendWA()">إرسال الوثيقة بواتساب</button>${contact(student(pick.sid),true)}</div>
+ <div class="row"><button class="main" onclick="record()">تسجيل كمُرسل</button></div>
+ <p class="note">عدّل النص، أرسله أو اطبعه، ثم اضغط "تسجيل كمُرسل" ليختفي التنبيه. للحصول على PDF اختر "حفظ بصيغة PDF" في نافذة الطباعة.</p></div>`;
+},
+log(){
+ $('#app').innerHTML=`<div class="card">${table(['التاريخ','التلميذ','الوثيقة',''],[...db.docs].reverse().map(d=>`<tr><td>${d.date}</td><td>${esc(student(d.sid)?.name)}</td><td>${NAMES[d.type]||''}</td><td><button onclick="printText(db.docs.find(x=>x.id==='${esc(d.id)}').text,'${NAMES[d.type]} - '+esc(student(d.sid)?.name))">طباعة / PDF</button> <button onclick="undoDoc('${esc(d.id)}')">إلغاء</button></td></tr>`))}</div>`;
+},
+settings(){
+ const c=db.cfg;
+ $('#app').innerHTML=`<div class="card"><div class="row">المؤسسة <input id="school" value="${esc(c.school)}"> المكان <input id="place" value="${esc(c.place)}"></div>
+ ${Object.keys(NAMES).map(k=>`<p>نموذج: ${NAMES[k]}</p><textarea id="tpl_${k}">${esc(db.tpl[k])}</textarea>`).join('')}
+ <button class="main" onclick="saveSettings()">حفظ الإعدادات</button></div>
+ <div class="card"><h3>القفل</h3>${getLock()?'<p class="note">القفل مفعّل. يُطلب الرمز عند فتح التطبيق وبعد دقيقة من تركه.</p><button onclick="removePin()">إزالة القفل</button>':'<div class="row"><input id="pin1" type="password" inputmode="numeric" placeholder="رمز من 4 إلى 8 أرقام"><input id="pin2" type="password" inputmode="numeric" placeholder="أعد الرمز"><button class="main" onclick="setPin()">تفعيل</button></div>'}
+ <p class="note">القفل يمنع من يلتقط الهاتف مفتوحًا من رؤية البيانات، لكنه لا يشفّرها. إن نسيت الرمز فلن تستطيع الدخول إلا بحذف بيانات التطبيق، فاحتفظ بنسخة احتياطية.</p></div>
+ <div class="card"><h3>النسخة الاحتياطية</h3><div class="row"><button class="main" onclick="backup()">تنزيل نسخة</button> استرجاع: <input type="file" accept=".json" onchange="restore(this.files[0])"></div>
+ <p class="note">نزّل نسخة كل أسبوع على الأقل: مسح بيانات المتصفح أو حذف التطبيق يمحو كل شيء. احفظ الملف في مكان آمن لأنه يحوي بيانات التلاميذ.</p></div>`;
+}};
+function mark(sid,on){
+ const same=r=>r.sid===sid&&r.date===sel.date&&r.period===sel.period;
+ if(on) db.records.push({id:uid(),sid,date:sel.date,period:sel.period,just:false});
+ else db.records=db.records.filter(r=>!same(r));
+ save();render();
+}
+function justify(id,v){const r=db.records.find(r=>r.id===id);if(r){r.just=v;save();render()}}
+function contact(s,big){
+ if(!s||!s.phone)return '';
+ return `<a class="btn" href="tel:${esc(telNum(s.phone))}">اتصال</a><a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(waNum(s.phone))}">محادثة واتساب</a>`;
+}
+const latin=p=>String(p||'').replace(/[٠-٩]/g,c=>c.charCodeAt(0)-1632);
+const telNum=p=>latin(p).replace(/[^\d+]/g,'');
+function waNum(p){const d=telNum(p);if(d.startsWith('+'))return d.slice(1);if(d.startsWith('00'))return d.slice(2);if(d.startsWith('0'))return '213'+d.slice(1);return d}
+function sendWA(){
+ const s=student(pick.sid);if(!s||!s.phone)return alert('لا يوجد رقم هاتف لهذا الولي');
+ window.open('https://wa.me/'+waNum(s.phone)+'?text='+encodeURIComponent($('#body').value),'_blank');
+}
+async function shareDoc(){
+ const t=$('#body').value;
+ try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);alert('نُسخ النص')}}catch(e){}
+}
+function printDoc(){printText($('#body').value,NAMES[pick.type]+' - '+student(pick.sid).name)}
+function parseLine(line){const sep=line.includes('\t')?'\t':line.includes(';')?';':',';return line.split(sep).map(x=>x.trim().replace(/^"|"$/g,'').trim())}
+function importText(text){
+ let n=0;
+ text.replace(/^﻿/,'').split(/\r?\n/).forEach(line=>{
+  const [name,cls,parent,phone]=parseLine(line);
+  if(!name||!cls||db.students.some(s=>s.name===name&&s.cls===cls)) return;
+  db.students.push({id:uid(),name,cls,parent:parent||'',phone:phone||''});n++;
+ });
+ save();render();alert('أضيف: '+n);
+}
+async function importFile(f){
+ if(!f)return;
+ const buf=await f.arrayBuffer();let t;
+ try{t=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){t=new TextDecoder('windows-1256').decode(buf)}
+ importText(t);
+}
+function addStudent(){
+ const name=$('#n_name').value.trim(),cls=$('#n_cls').value.trim();
+ if(!name||!cls)return alert('أدخل الاسم والقسم');
+ if(db.students.some(s=>s.name===name&&s.cls===cls))return alert('التلميذ موجود');
+ db.students.push({id:uid(),name,cls,parent:$('#n_par').value.trim(),phone:$('#n_tel').value.trim()});save();render();
+}
+function removeStudent(id){
+ if(!confirm('حذف التلميذ وكل غياباته ووثائقه؟'))return;
+ db.students=db.students.filter(s=>s.id!==id);
+ db.records=db.records.filter(r=>r.sid!==id);
+ db.cuts=db.cuts.filter(c=>c.sid!==id);
+ db.docs=db.docs.filter(d=>d.sid!==id);save();render();
+}
+function docRecords(sid,type){return type==='summons'?uncovered(sid,'summons'):[]}
+function fill(sid,type){
+ const s=student(sid), list=docRecords(sid,type).map(r=>'- '+r.date+' (الفترة: '+r.period+')').join('\n')||'- ............';
+ const v={'المؤسسة':db.cfg.school,'المكان':db.cfg.place,'اليوم':today(),'التلميذ':s.name,'القسم':s.cls,'الولي':s.parent||'............','الغيابات':list,'بداية_الغياب':openCut(sid)?.start||'............'};
+ return db.tpl[type].replace(/\{([^}]+)\}/g,(m,k)=>k in v?v[k]:m);
+}
+function openDoc(sid,type){pick={sid,type};go('doc')}
+function printText(t,title){
+ const old=document.title;if(title)document.title=title;
+ $('#print').textContent=t;window.onafterprint=()=>{document.title=old};window.print();
+}
+function record(){
+ const cut=pick.type==='summons'?null:openCut(pick.sid);
+ if(pick.type!=='summons'){
+  if(!cut)return alert('سجّل أولًا هذا التلميذ في "الانقطاع المتواصل"');
+  const n=nextStep(cut);
+  if(!n||n[0]!==pick.type)return alert('هذه ليست الوثيقة التالية في الترتيب');
+  if(dueDate(cut.start,n[1])>today())return alert('لم يحن موعدها بعد');
+  if(pick.type==='strike'&&!confirm('تأكيد قرار الشطب؟'))return;
+ }
+ db.docs.push({id:uid(),cut:cut?.id,sid:pick.sid,type:pick.type,date:today(),text:$('#body').value,records:docRecords(pick.sid,pick.type).map(r=>r.id)});
+ save();go('log');
+}
+function undoDoc(id){if(confirm('إلغاء هذه الوثيقة من السجل؟')){db.docs=db.docs.filter(d=>d.id!==id);save();render()}}
+function saveSettings(){
+ db.cfg={school:$('#school').value,place:$('#place').value};
+ for(const k in NAMES)db.tpl[k]=$('#tpl_'+k).value;save();render();alert('تم الحفظ');
+}
+function backup(){
+ const a=document.createElement('a');
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));
+ a.download='absences-'+today()+'.json';a.click();
+ db.meta.lastBackup=today();save();setTimeout(render,300);
+}
+async function restore(file){
+ try{
+  const d=JSON.parse(await file.text());
+  if(![d.students,d.records,d.docs].every(Array.isArray)||!d.cfg||!d.tpl) throw 0;
+  if(confirm('ستُستبدل البيانات الحالية. متابعة؟')){db=d;migrate();save();render()}
+ }catch(e){alert('ملف غير صالح')}
+}
+function demo(){
+
+ db.students=[['تلميذ تجريبي 1','1م1'],['تلميذة تجريبية 2','1م1'],['تلميذ تجريبي 3','2م1']].map(([name,cls])=>({id:uid(),name,cls,parent:'ولي تجريبي',phone:'0550 12 34 56'}));
+ const id=db.students[0].id;
+ db.records=['صباح','مساء'].map(period=>({id:uid(),sid:id,date:today(),period,just:false}));
+ db.cuts=[{id:uid(),sid:db.students[1].id,start:addDays(today(),-11),end:null}];
+ save();render();
+}
+const LOCK='absences_lock_v1';
+const getLock=()=>{try{return JSON.parse(localStorage.getItem(LOCK)||'null')}catch(e){return null}};
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function hashPin(pin,salt){
+ const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pin),'PBKDF2',false,['deriveBits']);
+ return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt:new TextEncoder().encode(salt),iterations:150000,hash:'SHA-256'},k,256));
+}
+async function setPin(){
+ const p=$('#pin1').value;
+ if(!/^\d{4,8}$/.test(p))return alert('الرمز من 4 إلى 8 أرقام');
+ if(p!==$('#pin2').value)return alert('الرمزان غير متطابقين');
+ if(!(window.crypto&&crypto.subtle))return alert('هذا المتصفح لا يدعم القفل. افتح التطبيق من رابط https.');
+ const salt=uid()+uid();
+ try{localStorage.setItem(LOCK,JSON.stringify({salt,hash:await hashPin(p,salt)}))}catch(e){return alert('تعذر الحفظ')}
+ alert('تم تفعيل القفل');render();
+}
+function removePin(){if(confirm('إزالة القفل؟')){try{localStorage.removeItem(LOCK)}catch(e){}render()}}
+function showLock(){$('#app').innerHTML='';$('#nav').innerHTML='';$('#lock').style.display='flex';$('#lockmsg').textContent='';$('#lockpin').value='';setTimeout(()=>$('#lockpin').focus(),50)}
+async function tryUnlock(){
+ const l=getLock();
+ if(!l)return unlock();
+ if(await hashPin($('#lockpin').value,l.salt)===l.hash)unlock();
+ else{$('#lockmsg').textContent='رمز خاطئ';$('#lockpin').value=''}
+}
+function unlock(){$('#lock').style.display='none';render()}
+let hiddenAt=0;
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)hiddenAt=Date.now();
+ else if(getLock()&&hiddenAt&&Date.now()-hiddenAt>60000)showLock();
+});
+function backupWarn(){
+ if(!db.students.length)return '';
+ const last=db.meta.lastBackup;
+ const days=last?Math.round((Date.parse(today())-Date.parse(last))/864e5):null;
+ if(days!==null&&days<7)return '';
+ return `<div class="card warn">${last?'مرّت '+days+' أيام':'لم تُنزَّل'} على آخر نسخة احتياطية. <button onclick="backup()">تنزيل نسخة الآن</button></div>`;
+}
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+migrate();
+if(getLock())showLock();else render();
+</script>
+</body>
+</html>
