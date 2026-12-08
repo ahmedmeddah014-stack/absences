@@ -50,6 +50,13 @@ textarea{width:100%;min-height:260px;line-height:1.8}
  table.cards td[data-l=""]::before{display:none}
  table.cards td[data-l=""]{justify-content:flex-start;flex-wrap:wrap}
 }
+.ph{position:sticky;top:var(--navh,56px);z-index:4;background:#000;border-radius:8px;overflow:hidden;margin-bottom:10px;border:2px solid var(--g)}
+.ph img{display:block;width:100%;max-height:30vh;object-fit:contain}
+.ph span{position:absolute;left:8px;bottom:8px;background:#000a;color:#fff;border-radius:6px;padding:2px 8px;font-size:13px}
+#zoom{position:fixed;inset:0;background:#000;z-index:98;display:none}
+#zoom .sc{overflow:auto;height:100%;-webkit-overflow-scrolling:touch}
+#zoom img{width:240%;display:block}
+#zoom button{position:fixed;top:calc(10px + env(safe-area-inset-top));right:10px;z-index:99;background:#fff}
 @page{margin:12mm}
 @media print{header,nav,main,#lock{display:none!important}body{background:#fff}#print{display:block}}
 </style>
@@ -59,6 +66,7 @@ textarea{width:100%;min-height:260px;line-height:1.8}
 <nav id="nav"></nav>
 <main id="app"></main>
 <div id="print"></div>
+<div id="zoom"><button onclick="$('#zoom').style.display='none'">إغلاق</button><div class="sc"><img id="zimg" alt=""></div></div>
 <div id="lock"><h2 style="margin:0">متابعة الغيابات</h2><input id="lockpin" type="password" inputmode="numeric" autocomplete="off" placeholder="الرمز" onkeydown="if(event.key==='Enter')tryUnlock()"><button class="main" style="background:#fff;color:#14594a" onclick="tryUnlock()">دخول</button><div id="lockmsg"></div></div>
 <script>
 const KEY='absences_v1';
@@ -143,8 +151,10 @@ let sel={cls:'',date:today(),period:'صباح'}, st={cls:'',month:''};
 function render(){
  try{const n=due().length;if(navigator.setAppBadge){n?navigator.setAppBadge(n):navigator.clearAppBadge()}}catch(e){}
  $('#lockbtn').style.display=getLock()?'':'none';
+ requestAnimationFrame(()=>document.documentElement.style.setProperty('--navh',$('nav').offsetHeight+'px'));
  $('#nav').innerHTML=Object.entries(PAGES).map(([k,v])=>`<button class="${k===page?'on':''}" onclick="go('${k}')">${v}${k==='home'&&due().length?' ('+due().length+')':''}</button>`).join('');
  views[page]();
+ if(page==='settings')photoCount();
 }
 function go(p){page=p;render()}
 const views={
@@ -156,12 +166,17 @@ home(){
 absence(){
  const cl=classes(); if(!cl.includes(sel.cls)) sel.cls=cl[0]||'';
  const list=db.students.filter(s=>s.cls===sel.cls);
- $('#app').innerHTML=`<div class="card"><div class="row">
+ $('#app').innerHTML=`<div id="phbox"></div><div class="card"><div class="row">
  <select onchange="sel.cls=this.value;render()">${options(cl.map(c=>[c,c]),sel.cls)}</select>
  <input type="date" value="${sel.date}" onchange="sel.date=this.value||today();render()">
  <select onchange="sel.period=this.value;render()">${options([['صباح','صباح'],['مساء','مساء']],sel.period)}</select></div>
- <p class="note">ضع علامة أمام الغائب. يُحفظ مباشرة.</p>
+ <div class="row"><button class="main" onclick="$('#cam').click()">تصوير الورقة</button><button onclick="$('#gal').click()">من المعرض</button><button id="phdel" onclick="delPhoto()" style="display:none">حذف الصورة</button></div>
+ <input type="file" id="cam" accept="image/*" capture="environment" hidden onchange="takePhoto(this)">
+ <input type="file" id="gal" accept="image/*" hidden onchange="takePhoto(this)">
+ <p class="note">صوّر الورقة فتبقى ظاهرة أعلى الشاشة وأنت تعلّم الغائبين. اضغط على الصورة لتكبيرها. يُحفظ كل شيء مباشرة.</p>
  ${table(['التلميذ','غائب','مبرر'],list.map(s=>{const r=db.records.find(r=>r.sid===s.id&&r.date===sel.date&&r.period===sel.period);return `<tr><td>${esc(s.name)}</td><td><input type="checkbox" ${r?'checked':''} onchange="mark('${esc(s.id)}',this.checked)"></td><td><input type="checkbox" ${r&&r.just?'checked':''} ${r?'':'disabled'} onchange="justify('${r?esc(r.id):''}',this.checked)"></td></tr>`}),true)}</div>`;
+
+ showPhoto();
 },
 stats(){
  const cl=classes(), months=[...new Set(db.records.map(r=>r.date.slice(0,7)))].sort().reverse();
@@ -211,6 +226,7 @@ settings(){
  <button class="main" onclick="saveSettings()">حفظ الإعدادات</button></div>
  <div class="card"><h3>القفل</h3>${getLock()?'<p class="note">القفل مفعّل. يُطلب الرمز عند فتح التطبيق وبعد دقيقة من تركه.</p><button onclick="removePin()">إزالة القفل</button>':'<div class="row"><input id="pin1" type="password" inputmode="numeric" placeholder="رمز من 4 إلى 8 أرقام"><input id="pin2" type="password" inputmode="numeric" placeholder="أعد الرمز"><button class="main" onclick="setPin()">تفعيل</button></div>'}
  <p class="note">القفل يمنع من يلتقط الهاتف مفتوحًا من رؤية البيانات، لكنه لا يشفّرها. إن نسيت الرمز فلن تستطيع الدخول إلا بحذف بيانات التطبيق، فاحتفظ بنسخة احتياطية.</p></div>
+ <div class="card"><h3>صور أوراق الغياب</h3><p class="note">المحفوظة على هذا الهاتف: <b id="phcount">...</b> صورة. تحتل مساحة، فاحذفها بعد انتهاء الحاجة إليها. وهي غير مشفّرة وغير داخلة في النسخة الاحتياطية.</p><button onclick="clearPhotos()">حذف كل الصور</button></div>
  <div class="card"><h3>النسخة الاحتياطية</h3><div class="row"><button class="main" onclick="backup()">تنزيل نسخة</button> استرجاع: <input type="file" accept=".json" onchange="restore(this.files[0])"></div>
  <p class="note">نزّل نسخة كل أسبوع على الأقل: مسح بيانات المتصفح أو حذف التطبيق يمحو كل شيء. احفظ الملف في مكان آمن لأنه يحوي بيانات التلاميذ.</p></div>`;
 }};
@@ -354,6 +370,56 @@ function backupWarn(){
 }
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+const idbOpen=()=>new Promise((res,rej)=>{const r=indexedDB.open('absences_photos',1);r.onupgradeneeded=()=>r.result.createObjectStore('p');r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+async function idbDo(mode,fn){const d=await idbOpen();return new Promise((res,rej)=>{const t=d.transaction('p',mode);const q=fn(t.objectStore('p'));t.oncomplete=()=>{d.close();res(q&&q.result)};t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error)})}
+const phKey=()=>sel.cls+'|'+sel.date+'|'+sel.period;
+let phCache={key:'',url:''};
+function setPhotoBox(url){
+ const b=$('#phbox'),d=$('#phdel');if(!b)return;
+ b.innerHTML=url?`<div class="ph" onclick="zoomPhoto()"><img src="${url}" alt=""><span>${esc(sel.cls)} - ${esc(sel.date)} - ${esc(sel.period)}</span></div>`:'';
+ if(d)d.style.display=url?'':'none';
+}
+async function showPhoto(){
+ const key=phKey();
+ if(phCache.key===key){setPhotoBox(phCache.url);return}
+ setPhotoBox('');
+ try{
+  const blob=await idbDo('readonly',s=>s.get(key));
+  if(phCache.url)URL.revokeObjectURL(phCache.url);
+  phCache={key,url:blob?URL.createObjectURL(blob):''};
+  if(key===phKey())setPhotoBox(phCache.url);
+ }catch(e){}
+}
+async function shrink(file){
+ const bmp=await createImageBitmap(file);
+ const k=Math.min(1,1400/Math.max(bmp.width,bmp.height));
+ const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+ c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+ return new Promise(r=>c.toBlob(r,'image/jpeg',.7));
+}
+async function takePhoto(inp){
+ const f=inp.files[0];inp.value='';if(!f)return;
+ try{
+  const blob=await shrink(f);
+  await idbDo('readwrite',s=>s.put(blob,phKey()));
+  if(phCache.url)URL.revokeObjectURL(phCache.url);
+  phCache={key:'',url:''};showPhoto();
+ }catch(e){alert('تعذر حفظ الصورة')}
+}
+async function delPhoto(){
+ if(!confirm('حذف صورة هذه الورقة؟'))return;
+ try{await idbDo('readwrite',s=>s.delete(phKey()))}catch(e){}
+ if(phCache.url)URL.revokeObjectURL(phCache.url);
+ phCache={key:'',url:''};showPhoto();
+}
+function zoomPhoto(){if(phCache.url){$('#zimg').src=phCache.url;$('#zoom').style.display='block'}}
+async function photoCount(){try{const n=await idbDo('readonly',s=>s.count());const e=$('#phcount');if(e)e.textContent=n}catch(e){}}
+async function clearPhotos(){
+ if(!confirm('حذف كل صور الأوراق من هذا الهاتف؟'))return;
+ try{await idbDo('readwrite',s=>s.clear())}catch(e){}
+ if(phCache.url)URL.revokeObjectURL(phCache.url);
+ phCache={key:'',url:''};photoCount();
+}
 migrate();
 if(getLock())showLock();else render();
 </script>
